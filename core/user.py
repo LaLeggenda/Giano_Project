@@ -1,7 +1,23 @@
 
 from datetime import datetime
+from sqlalchemy import String, Boolean, DateTime
+from sqlalchemy.orm import Mapped, mapped_column
+from database.connection import Base
 
-class User:
+class User(Base): #integrazione SQL alchemi Base class
+    __tablename__="users"
+    
+    # SQLAlchemy mapping
+    _userid: Mapped[str] = mapped_column("userid", String(36), primary_key=True)
+    _username: Mapped[str] = mapped_column("username", String(50), nullable=False, unique=True)
+    _email: Mapped[str] = mapped_column("email", String(255), nullable=False, unique=True)
+    _password_hash: Mapped[str] = mapped_column("password_hash", String(255), nullable=False)
+    _first_name: Mapped[str] = mapped_column("first_name", String(100), nullable=False)
+    _last_name: Mapped[str] = mapped_column("last_name", String(100), nullable=False)
+    _role: Mapped[str] = mapped_column("role", String(30), nullable=False)
+    _is_active: Mapped[bool] = mapped_column("is_active", Boolean, nullable=False, default=True)
+    _created_at: Mapped[datetime] = mapped_column("created_at", DateTime(timezone=True), nullable=False)
+
     def __init__(self, userid, username, email, password_hash, first_name, last_name, role, is_active, created_at):
         self._userid = userid
         self.username = username

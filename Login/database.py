@@ -1,41 +1,61 @@
 
 from core.user import User
-
+from database.connection import get_session
 
 class DatabaseUsers:
-
-    def __init__(self):
-        self.__users = {}
 
     def add_user(self, user: User):
         if not isinstance(user, User):
             raise TypeError("User object required")
 
-        if user.username in self.__users:
-            raise ValueError("User already registered")
+        with get_session() as session:
+            existing_user = session.query(User).filter_by(
+                _username=user.username
+            ).first()
 
-        self.__users[user.username] = user
+            if existing_user is not None:
+                raise ValueError("User already registered")
+
+            session.add(user)
+            session.commit()
 
     def search_user(self, username: str) -> User | None:
-        return self.__users.get(username)
+        with get_session() as session:
+            return session.query(User).filter_by(
+                _username=username
+            ).first()
 
     def delete_user(self, username: str) -> bool:
-        if username not in self.__users:
-            return False
+        with get_session() as session:
+            user = session.query(User).filter_by(
+                _username=username
+            ).first()
 
-        del self.__users[username]
-        return True
+            if user is None:
+                return False
+
+            session.delete(user)
+            session.commit()
+            return True
 
     def get_all_users(self) -> list[User]:
-        return list(self.__users.values())
+        with get_session() as session:
+            return session.query(User).all()
 
-    def user_exists(self, username: str) -> bool:
-        return username in self.__users
-    
+    #def user_exists(self, username: str) -> bool:
+     #   with get_session() as session:
+      #      return session.query(User).filter_by(
+       #         _username=username
+        #    ).first() is not None
+
     def search_email(self, email: str) -> User | None:
-
-        for user in self.__users.values():
-            if user.email.lower() == email.lower():
-                return user
-
-        return None
+        with get_session() as session:
+            return session.query(User).filter(
+                User._email.ilike(email)
+            ).first()
+    
+    def update_user(self, user: User) -> bool:
+        with get_session() as session:
+            existing_user = session.merge(user)
+            session.commit()
+            return True

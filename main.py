@@ -21,6 +21,8 @@ from Login.registration import register_user
 
 from datetime import datetime, timezone
 
+from database.connection import engine, Base
+
 
 # ========================= UTILITIES =========================
 
@@ -37,6 +39,8 @@ def print_result(description, message):
 # ========================= DATABASE ==========================
 
 print_section("GIANO - IDENTITY TEST SUITE")
+
+Base.metadata.create_all(bind=engine)
 
 database = DatabaseUsers()
 
@@ -89,7 +93,7 @@ else:
 
 print_result(
     "User exists",
-    str(database.user_exists("mario.rossi"))
+    str(database.search_user("mario.rossi") is not None)
 )
 
 
