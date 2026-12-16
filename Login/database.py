@@ -1,6 +1,7 @@
 
 from core.user import User
 from database.connection import get_session
+from core.refresh_token import RefreshToken
 
 class DatabaseUsers:
 
@@ -42,12 +43,6 @@ class DatabaseUsers:
         with get_session() as session:
             return session.query(User).all()
 
-    #def user_exists(self, username: str) -> bool:
-     #   with get_session() as session:
-      #      return session.query(User).filter_by(
-       #         _username=username
-        #    ).first() is not None
-
     def search_email(self, email: str) -> User | None:
         with get_session() as session:
             return session.query(User).filter(
@@ -59,3 +54,43 @@ class DatabaseUsers:
             existing_user = session.merge(user)
             session.commit()
             return True
+            
+            
+class DatabaseRefreshTokens:
+    def add_refresh_token(self, token: RefreshToken):
+        if not isinstance(token, RefreshToken):
+            raise TypeError("RefreshToken object required")
+
+        with get_session() as session:
+            session.add(token)
+            session.commit()
+
+    def search_token(self, jti: str ) -> RefreshToken | None:
+        with get_session() as session:
+            return session.query(RefreshToken).filter_by(_jti=jti
+            ).first()
+
+    def revoke_token(self, jti:str) -> bool:
+        with get_session() as session:
+            token = session.query(RefreshToken).filter_by(
+                _jti=jti
+            ).first()
+
+            if token is None:
+                return False
+
+            token._is_revoked = True
+            session.commit()
+            return True
+
+    def is_token_revoked(self, jti:str) -> bool | None:
+        with get_session() as session:
+            token = session.query(RefreshToken).filter_by(
+                _jti=jti
+            ).first()
+
+            if token is None:
+                return None
+
+            return token._is_revoked
+            

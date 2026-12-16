@@ -13,6 +13,8 @@
 # ========================= IMPORTS ==========================
 
 from core.user import User
+from core.refresh_token import RefreshToken
+from database.connection import Base, engine
 from core.password_hasher import password_hasher
 
 from Login.database import DatabaseUsers

@@ -1,9 +1,10 @@
 import os
 import jwt
 import uuid
-
 from datetime  import datetime, timedelta, timezone
 from dotenv import load_dotenv
+from core.refresh_token import RefreshToken
+from Login.database import DatabaseRefreshTokens
 
 load_dotenv()
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
@@ -36,13 +37,15 @@ class TokenManager:
 
     def generate_refresh_token(self, user):
         now = datetime.now(timezone.utc)
+        jti = str(uuid.uuid4())
+        exp = now + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
         payload ={
             "sub": str(user.userid),
             "role": user.role,
             "type":"refresh",
             "iat": now,
-            "jti": str(uuid.uuid4()),
-            "exp": now + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+            "jti": jti,
+            "exp": exp
 
         }
 
@@ -52,6 +55,13 @@ class TokenManager:
             algorithm = JWT_ALGORITHM
         )
 
+        refresh_token = RefreshToken(
+            _jti=jti,
+            _userid=str(user.userid),
+            _expires_at=exp,
+            _is_revoked=False
+        )
+        DatabaseRefreshTokens().add_refresh_token(refresh_token)
         return token
     
     def verify_token(self, token, expected_type):
