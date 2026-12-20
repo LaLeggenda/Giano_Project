@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from Login.registration import register_user
 from Login.database import DatabaseUsers
 from Login.login import login_user
+from core.token_manager import TokenManager
 
 
 
@@ -12,6 +13,39 @@ app = FastAPI(
     version="0.1.0",
     root_path="/proxy/8000"
 )
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
+    
+
+@app.post(
+    "/identity/refresh",
+    status_code=200,
+    responses={
+        401: {"description": "Invalid, expired or revoked refresh token"}
+    }
+)
+def refresh(request: RefreshTokenRequest):
+    tm = TokenManager()
+
+    result = tm.refresh_tokens(request.refresh_token)
+
+    if not result["success"]:
+        raise HTTPException(
+            status_code=401,
+            detail=result["message"]
+        )
+
+    return {
+        "success": True,
+        "message": result["message"],
+        "tokens": {
+            "access_token": result["access_token"],
+            "refresh_token": result["refresh_token"],
+            "token_type": "bearer"
+        }
+    }
+
 class LoginRequest(BaseModel):
     username: str
     password: str
@@ -27,7 +61,7 @@ class LoginRequest(BaseModel):
 def login(request: LoginRequest):
     database = DatabaseUsers()
 
-    user, message = login_user(
+    user, tokens, message = login_user(
         request.username,
         request.password,
         database
@@ -41,7 +75,12 @@ def login(request: LoginRequest):
 
     return {
         "success": True,
-        "message": message
+        "message": message,
+        "tokens": {
+            "access_token": tokens["access_token"],
+            "refresh_token": tokens["refresh_token"],
+            "token_type": "bearer"
+        }
     }
 
 
