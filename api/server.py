@@ -1,9 +1,10 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
 from pydantic import BaseModel
 from Login.registration import register_user
 from Login.database import DatabaseUsers
 from Login.login import login_user
 from core.token_manager import TokenManager
+from api.api_authentication import get_current_user
 
 
 
@@ -13,6 +14,28 @@ app = FastAPI(
     version="0.1.0",
     root_path="/proxy/8000"
 )
+
+@app.post(
+    "/identity/me",
+    status_code=200,
+    responses={
+        401: {"description": "Unauthorized"}
+    }
+)
+
+def identity_me(current_user = Depends(get_current_user)):
+    return {
+        "success": True,
+        "user": {
+            "userid": current_user.userid,
+            "username": current_user.username,
+            "email": current_user.email,
+            "first_name": current_user.first_name,
+            "last_name": current_user.last_name,
+            "role": current_user.role,
+            "is_active": current_user.is_active
+        }
+    }
 
 class RefreshTokenRequest(BaseModel):
     refresh_token: str

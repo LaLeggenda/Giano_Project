@@ -5,22 +5,30 @@
 # FILE: main.py
 #
 # Description:
-# Test environment for User, DatabaseUsers,
-# Registration and Login.
+# Test suite for User, DatabaseUsers, Registration,
+# Login, JWT, Refresh and Authentication.
 # ============================================================
 
 
 # ========================= IMPORTS ==========================
 
+from types import SimpleNamespace
+from datetime import datetime, timezone
+
+from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+
 from core.user import User
 from core.password_hasher import password_hasher
+from core.token_manager import TokenManager
+
 from database.connection import Base, engine
 
 from Login.database import DatabaseUsers
 from Login.login import login_user
 from Login.registration import register_user
 
-from datetime import datetime, timezone
+from api.api_authentication import get_current_user
 
 
 # ========================= UTILITIES =========================
@@ -42,6 +50,7 @@ print_section("GIANO - IDENTITY TEST SUITE")
 Base.metadata.create_all(bind=engine)
 
 database = DatabaseUsers()
+token_manager = TokenManager()
 
 print_result("Database initialization", "SUCCESS")
 
@@ -70,7 +79,6 @@ if existing_user is None:
 else:
     print_result("User creation", "ALREADY EXISTS")
 
-print_result("Full name", user1.get_full_name())
 print_result("Username", user1.username)
 print_result("Role", user1.role)
 
@@ -81,21 +89,16 @@ print_section("02 - USER SEARCH")
 
 user = database.search_user("mario.rossi")
 
-if user:
-    print_result("Search existing user", user.get_full_name())
-else:
-    print_result("Search existing user", "NOT FOUND")
+print_result(
+    "Search existing user",
+    "FOUND" if user else "NOT FOUND"
+)
 
 user = database.search_user("utente.inesistente")
 
-if user:
-    print_result("Search missing user", "FOUND")
-else:
-    print_result("Search missing user", "NOT FOUND")
-
 print_result(
-    "User exists",
-    str(database.search_user("mario.rossi") is not None)
+    "Search missing user",
+    "NOT FOUND" if user is None else "FOUND"
 )
 
 
@@ -115,7 +118,6 @@ for user in database.get_all_users():
 
 print_section("04 - REGISTRATION TESTS")
 
-
 # Test 1 - New registration
 
 user, message = register_user(
@@ -127,7 +129,7 @@ user, message = register_user(
     database=database
 )
 
-print_result("Test 1 - New registration", message)
+print_result("New registration", message)
 
 
 # Test 2 - Duplicate username
@@ -141,7 +143,7 @@ user2, message2 = register_user(
     database=database
 )
 
-print_result("Test 2 - Duplicate username", message2)
+print_result("Duplicate username", message2)
 
 
 # Test 3 - Duplicate email
@@ -155,16 +157,12 @@ user3, message3 = register_user(
     database=database
 )
 
-print_result("Test 3 - Duplicate email", message3)
+print_result("Duplicate email", message3)
 
 
 # ========================= LOGIN TESTS =======================
 
 print_section("05 - LOGIN TESTS")
-
-
-# Reset test user to active state
-# This makes the test suite repeatable.
 
 test_user = database.search_user("mario.verdi")
 
@@ -181,18 +179,25 @@ user, tokens, message = login_user(
     database=database
 )
 
-print_result("Test 1 - Correct login", message)
+print_result("Correct login", message)
 
-if user:
-    print(f"Welcome, {user.get_full_name()}!")
-    print_result(
-        "Access token",
-        isinstance(tokens["access_token"], str)
-    )
-    print_result(
-        "Refresh token",
-        isinstance(tokens["refresh_token"], str)
-    )
+if not user or not tokens:
+    raise RuntimeError("Login test failed. Cannot continue.")
+
+
+# Save tokens for subsequent tests
+
+login_tokens = tokens
+
+print_result(
+    "Access token generated",
+    isinstance(login_tokens["access_token"], str)
+)
+
+print_result(
+    "Refresh token generated",
+    isinstance(login_tokens["refresh_token"], str)
+)
 
 
 # Test 2 - Wrong password
@@ -203,7 +208,7 @@ user, tokens, message = login_user(
     database=database
 )
 
-print_result("Test 2 - Wrong password", message)
+print_result("Wrong password", message)
 
 
 # Test 3 - User not found
@@ -214,33 +219,138 @@ user, tokens, message = login_user(
     database=database
 )
 
-print_result("Test 3 - User not found", message)
+print_result("User not found", message)
+
+
+# ========================= REFRESH TESTS =====================
+
+print_section("06 - REFRESH TOKEN TESTS")
+
+refresh_result = token_manager.refresh_tokens(
+    login_tokens["refresh_token"]
+)
+
+print_result(
+    "Refresh token rotation",
+    refresh_result.get("message")
+)
+
+if not refresh_result.get("success"):
+    raise RuntimeError("Refresh token test failed.")
+
+new_access_token = refresh_result["access_token"]
+new_refresh_token = refresh_result["refresh_token"]
+
+
+# Test reuse of old refresh token
+
+reuse_result = token_manager.refresh_tokens(
+    login_tokens["refresh_token"]
+)
+
+print_result(
+    "Old refresh token reuse",
+    "BLOCKED" if not reuse_result["success"] else "FAILED"
+)
+
+
+# ========================= AUTHENTICATION TESTS ==============
+
+print_section("07 - AUTHENTICATION TESTS")
+
+
+def authenticate(token):
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer",
+        credentials=token
+    )
+
+    return get_current_user(credentials)
+
+
+# Test 1 - Valid access token
+
+authenticated_user = authenticate(new_access_token)
+
+print_result(
+    "Valid access token",
+    authenticated_user.username
+)
+
+
+# Test 2 - Refresh token used as access token
+
+try:
+    authenticate(new_refresh_token)
+
+    print_result("Refresh token as access", "FAILED")
+
+except HTTPException as error:
+    print_result(
+        "Refresh token as access",
+        f"BLOCKED - HTTP {error.status_code}"
+    )
+
+
+# Test 3 - User not found in database
+
+unknown_user = SimpleNamespace(
+    userid="999999",
+    role="User"
+)
+
+unknown_access_token = token_manager.generate_access_token(
+    unknown_user
+)
+
+try:
+    authenticate(unknown_access_token)
+
+    print_result("Unknown database user", "FAILED")
+
+except HTTPException as error:
+    print_result(
+        "Unknown database user",
+        f"BLOCKED - HTTP {error.status_code}"
+    )
 
 
 # Test 4 - Inactive user
 
-inactive_user = database.search_user("mario.verdi")
+test_user = database.search_user("mario.verdi")
 
-if inactive_user:
+try:
 
-    inactive_user.is_active = False
-    database.update_user(inactive_user)
+    test_user.is_active = False
+    database.update_user(test_user)
 
-    user, tokens, message = login_user(
-        username="mario.verdi",
-        password="Giano123!",
-        database=database
-    )
+    try:
+        authenticate(new_access_token)
 
-    print_result("Test 4 - Inactive user", message)
+        print_result("Inactive user", "FAILED")
 
-else:
-    print_result("Test 4 - Inactive user", "USER NOT FOUND")
+    except HTTPException as error:
+        print_result(
+            "Inactive user",
+            f"BLOCKED - HTTP {error.status_code}"
+        )
+
+finally:
+
+    # Restore original user state
+
+    test_user = database.search_user("mario.verdi")
+
+    if test_user:
+        test_user.is_active = True
+        database.update_user(test_user)
+
+    print_result("User state restoration", "COMPLETED")
 
 
 # ========================= FINAL DATABASE ====================
 
-print_section("06 - FINAL DATABASE STATUS")
+print_section("08 - FINAL DATABASE STATUS")
 
 users = database.get_all_users()
 
