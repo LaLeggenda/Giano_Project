@@ -2,6 +2,7 @@
 from core.user import User
 from database.connection import get_session
 from core.refresh_token import RefreshToken
+from sqlalchemy import update
 
 class DatabaseUsers:
 
@@ -24,6 +25,12 @@ class DatabaseUsers:
         with get_session() as session:
             return session.query(User).filter_by(
                 _username=username
+            ).first()
+
+    def search_user_by_id(self, userid: str) -> User | None:
+        with get_session() as session:
+            return session.query(User).filter_by(
+                _userid=userid
             ).first()
 
     def delete_user(self, username: str) -> bool:
@@ -93,4 +100,28 @@ class DatabaseRefreshTokens:
                 return None
 
             return token._is_revoked
-            
+
+    def rotate_token(self, old_jti: str, new_token: RefreshToken) -> bool:
+
+        with get_session() as session:
+            try:
+                result = session.execute(
+                    update(RefreshToken)
+                    .where(
+                        RefreshToken._jti == old_jti,
+                        RefreshToken._is_revoked.is_(False)
+                    )
+                    .values(_is_revoked=True)
+                )
+
+                if result.rowcount != 1:
+                    return False
+
+                session.add(new_token)
+                session.commit()
+
+                return True
+
+            except Exception:
+                session.rollback()
+                raise

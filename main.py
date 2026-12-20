@@ -13,17 +13,14 @@
 # ========================= IMPORTS ==========================
 
 from core.user import User
-from core.refresh_token import RefreshToken
-from database.connection import Base, engine
 from core.password_hasher import password_hasher
+from database.connection import Base, engine
 
 from Login.database import DatabaseUsers
 from Login.login import login_user
 from Login.registration import register_user
 
 from datetime import datetime, timezone
-
-from database.connection import engine, Base
 
 
 # ========================= UTILITIES =========================
@@ -53,8 +50,6 @@ print_result("Database initialization", "SUCCESS")
 
 print_section("01 - USER CREATION")
 
-# Create Administrator user
-
 user1 = User(
     userid="000",
     username="mario.rossi",
@@ -67,9 +62,14 @@ user1 = User(
     created_at=datetime.now(timezone.utc)
 )
 
-database.add_user(user1)
+existing_user = database.search_user("mario.rossi")
 
-print_result("User creation", "SUCCESS")
+if existing_user is None:
+    database.add_user(user1)
+    print_result("User creation", "SUCCESS")
+else:
+    print_result("User creation", "ALREADY EXISTS")
+
 print_result("Full name", user1.get_full_name())
 print_result("Username", user1.username)
 print_result("Role", user1.role)
@@ -86,7 +86,7 @@ if user:
 else:
     print_result("Search existing user", "NOT FOUND")
 
-user = database.search_user("mario.verdi")
+user = database.search_user("utente.inesistente")
 
 if user:
     print_result("Search missing user", "FOUND")
@@ -104,9 +104,11 @@ print_result(
 print_section("03 - DATABASE USERS")
 
 for user in database.get_all_users():
-    print(f"User: {user.get_full_name()} | "
-          f"Username: {user.username} | "
-          f"Role: {user.role}")
+    print(
+        f"User: {user.get_full_name()} | "
+        f"Username: {user.username} | "
+        f"Role: {user.role}"
+    )
 
 
 # ========================= REGISTRATION TESTS ================
@@ -114,7 +116,7 @@ for user in database.get_all_users():
 print_section("04 - REGISTRATION TESTS")
 
 
-# Test 1 - Successful registration
+# Test 1 - New registration
 
 user, message = register_user(
     username="mario.verdi",
@@ -161,9 +163,19 @@ print_result("Test 3 - Duplicate email", message3)
 print_section("05 - LOGIN TESTS")
 
 
+# Reset test user to active state
+# This makes the test suite repeatable.
+
+test_user = database.search_user("mario.verdi")
+
+if test_user:
+    test_user.is_active = True
+    database.update_user(test_user)
+
+
 # Test 1 - Correct credentials
 
-user, message = login_user(
+user, tokens, message = login_user(
     username="mario.verdi",
     password="Giano123!",
     database=database
@@ -173,11 +185,19 @@ print_result("Test 1 - Correct login", message)
 
 if user:
     print(f"Welcome, {user.get_full_name()}!")
+    print_result(
+        "Access token",
+        isinstance(tokens["access_token"], str)
+    )
+    print_result(
+        "Refresh token",
+        isinstance(tokens["refresh_token"], str)
+    )
 
 
 # Test 2 - Wrong password
 
-user, message = login_user(
+user, tokens, message = login_user(
     username="mario.verdi",
     password="PasswordErrata",
     database=database
@@ -188,7 +208,7 @@ print_result("Test 2 - Wrong password", message)
 
 # Test 3 - User not found
 
-user, message = login_user(
+user, tokens, message = login_user(
     username="utente.inesistente",
     password="Giano123!",
     database=database
@@ -204,8 +224,9 @@ inactive_user = database.search_user("mario.verdi")
 if inactive_user:
 
     inactive_user.is_active = False
+    database.update_user(inactive_user)
 
-    user, message = login_user(
+    user, tokens, message = login_user(
         username="mario.verdi",
         password="Giano123!",
         database=database
@@ -237,4 +258,3 @@ for user in users:
 # ========================= END ===============================
 
 print_section("GIANO IDENTITY TEST COMPLETED")
-
